@@ -1,0 +1,772 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <meta name="theme-color" content="#198754">
+    <meta name="description" content="PochaPlay: Marcador oficial de Pocha con guardado offline, exportación JSON y sincronización automática en Firebase.">
+    <title>PochaPlay - Marcador de Pocha</title>
+    <link rel="icon" type="image/png" href="./favicon.png">
+    <link rel="apple-touch-icon" href="./icon-192.png">
+    <link rel="manifest" href="./manifest.json">
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+        * { box-sizing: border-box; }
+        html, body { height: 100%; margin: 0; padding: 0; overflow: hidden; font-family: system-ui, -apple-system, sans-serif; background-color: #f0f2f5; color: #222; font-size: 11px; }
+        
+        /* Contenedor principal adaptable a móvil sin cortes inferiores */
+        .contenedor-principal { display: flex; flex-direction: column; height: 100dvh; max-height: 100dvh; padding: 6px; overflow: hidden; }
+
+        /* Cabecera / Barra superior con Icono y Título */
+        .header-app { background: linear-gradient(135deg, #14532d, #198754); color: white; padding: 6px 10px; border-radius: 6px; display: flex; justify-content: space-between; align-items: center; margin-bottom: 5px; flex-shrink: 0; box-shadow: 0 2px 4px rgba(0,0,0,0.12); }
+        .brand-btn { display: flex; align-items: center; gap: 8px; background: rgba(255,255,255,0.12); border: 1px solid rgba(255,255,255,0.25); padding: 4px 10px; border-radius: 6px; color: white; cursor: pointer; width: auto; height: auto; transition: background 0.2s; }
+        .brand-btn:hover { background: rgba(255,255,255,0.22); }
+        .brand-btn img { width: 24px; height: 24px; border-radius: 5px; }
+        .brand-title { font-size: 15px; font-weight: 800; letter-spacing: 0.3px; }
+        .brand-badge { font-size: 10px; background: rgba(0,0,0,0.25); padding: 1px 5px; border-radius: 10px; font-weight: normal; }
+
+        .estado-sync { display: flex; align-items: center; gap: 6px; font-size: 10px; background: rgba(0,0,0,0.25); padding: 4px 8px; border-radius: 12px; cursor: pointer; }
+        .dot-sync { width: 8px; height: 8px; border-radius: 50%; background: #adb5bd; display: inline-block; }
+        .dot-sync.online { background: #4ade80; box-shadow: 0 0 6px #4ade80; }
+        .dot-sync.syncing { background: #facc15; }
+        .dot-sync.error { background: #f87171; }
+
+        /* Menú de herramientas */
+        .menu-principal { background: #2b3035; padding: 5px 8px; border-radius: 6px; display: flex; justify-content: space-between; gap: 4px; align-items: center; flex-shrink: 0; }
+        .grupo-controles { display: flex; gap: 4px; align-items: center; }
+        
+        button.tool-btn { display: flex; align-items: center; justify-content: center; width: 30px; height: 30px; color: white; border: none; cursor: pointer; border-radius: 4px; padding: 0; flex-shrink: 0; }
+        button.tool-btn svg { width: 16px; height: 16px; fill: currentColor; }
+        
+        .btn-verde { background-color: #28a745; } .btn-verde:hover { background-color: #218838; }
+        .btn-rojo { background-color: #dc3545; } .btn-rojo:hover { background-color: #c82333; }
+        .btn-azul { background-color: #0d6efd; } .btn-azul:hover { background-color: #0b5ed7; }
+        .btn-info { background-color: #0dcaf0; color: #000 !important; } .btn-info:hover { background-color: #31d2f2; }
+        .btn-gris { background-color: #6c757d; } .btn-gris:hover { background-color: #5c636a; }
+        .btn-naranja { background-color: #fd7e14; } .btn-naranja:hover { background-color: #e46014; }
+        .btn-firebase { background-color: #ffca28; color: #212529 !important; } .btn-firebase:hover { background-color: #ffc107; }
+        
+        .input-archivo-wrapper { position: relative; overflow: hidden; display: inline-block; }
+        .input-archivo-wrapper input[type=file] { position: absolute; left: 0; top: 0; opacity: 0; cursor: pointer; width: 100%; height: 100%; }
+
+        /* Vistas con flex-shrink y min-height:0 para scroll perfecto en móvil */
+        .vista { display: none; margin-top: 5px; min-height: 0; flex: 1 1 0%; }
+        .vista.activa { display: flex; flex-direction: column; overflow: hidden; }
+
+        /* Tabla y contenedor con scroll vertical y horizontal */
+        .tabla-contenedor { flex: 1 1 0%; overflow-y: auto; overflow-x: auto; border: 1px solid #ccc; background: white; border-radius: 6px; min-height: 0; -webkit-overflow-scrolling: touch; padding-bottom: 24px; }
+        table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+        th, td { border: 1px solid #dee2e6; padding: 3px 2px; text-align: center; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        
+        th:nth-child(1), td:nth-child(1) { width: 28px; }
+        th:nth-child(2), td:nth-child(2) { width: 30px; }
+        
+        thead tr:nth-child(1) th { position: sticky; top: 0; background-color: #198754; color: white; z-index: 10; height: 28px; font-size: 11px; }
+        thead tr:nth-child(2) th { position: sticky; top: 28px; background-color: #e9ecef; color: #212529; font-weight: bold; z-index: 10; border-bottom: 2px solid #adb5bd; height: 22px; font-size: 11px; }
+        
+        .celda-jugador { display: flex; flex-direction: column; gap: 2px; align-items: center; position: relative; width: 100%; }
+        .inputs-ronda { display: flex; gap: 2px; justify-content: center; width: 100%; }
+        input[type="number"] { width: 24px; padding: 1px 0; text-align: center; font-size: 11px; height: 18px; border: 1px solid #ced4da; border-radius: 3px; }
+        .num-cartas { width: 26px !important; border: none !important; background: transparent; font-weight: bold; color: #0d6efd; }
+        
+        .input-nombre-container { display: flex; flex-direction: column; align-items: center; gap: 1px; width: 100%; }
+        input[type="text"].nombre-jugador { width: 92%; padding: 1px 0; text-align: center; font-weight: bold; border: none; background: transparent; color: white; border-bottom: 1px dashed rgba(255,255,255,0.5); font-size: 11px; }
+        input[type="text"].nombre-jugador:focus { background: rgba(255,255,255,0.2); outline: none; }
+        
+        .repartidor-selector { margin: 0; cursor: pointer; transform: scale(0.85); accent-color: #ffc107; }
+        .puntos-ronda { font-weight: bold; min-width: 26px; display: inline-block; border-radius: 3px; padding: 0 2px; font-size: 10px; }
+        .reparte-aqui { background-color: #fff3cd !important; }
+
+        /* Modales */
+        .modal { display: none; position: fixed; z-index: 100; left: 0; top: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.6); align-items: center; justify-content: center; padding: 12px; }
+        .modal-content { background: white; padding: 16px; border-radius: 8px; width: 100%; max-width: 340px; max-height: 88vh; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; font-size: 12px; box-shadow: 0 10px 25px rgba(0,0,0,0.25); }
+        .modal-header { display: flex; align-items: center; gap: 10px; border-bottom: 1px solid #eee; padding-bottom: 8px; }
+        .modal-header img { width: 36px; height: 36px; border-radius: 8px; }
+        .modal-content label { font-weight: bold; color: #333; margin-top: 2px; }
+        .modal-content input, .modal-content select, .modal-content textarea { padding: 6px 8px; width: 100%; border: 1px solid #ccc; border-radius: 4px; font-size: 12px; font-family: inherit; }
+        .modal-actions { display: flex; gap: 8px; margin-top: 8px; justify-content: flex-end; }
+        .btn-texto { padding: 6px 12px; border: none; border-radius: 4px; cursor: pointer; font-weight: bold; font-size: 12px; color: white; }
+
+        .instrucciones-lista { margin: 0; padding-left: 18px; line-height: 1.45; color: #444; }
+        .instrucciones-lista li { margin-bottom: 5px; }
+
+        .seccion-grafico { background: white; padding: 8px; border: 1px solid #ccc; border-radius: 6px; height: 100%; display: flex; flex-direction: column; }
+        .contenedor-canvas { position: relative; flex-grow: 1; min-height: 0; width: 100%; }
+    </style>
+</head>
+<body>
+
+    <div class="contenedor-principal">
+        <!-- Cabecera principal con Icono, Título y estado Firebase -->
+        <div class="header-app">
+            <button class="brand-btn" onclick="abrirModal('modalInfo')" title="Ver descripción e instrucciones de PochaPlay">
+                <img src="./icon-192.png" alt="PochaPlay Icono">
+                <span class="brand-title">PochaPlay</span>
+                <span class="brand-badge">? Info</span>
+            </button>
+
+            <div class="estado-sync" onclick="abrirModal('modalFirebase')" title="Configurar sincronización en Firebase">
+                <span class="dot-sync" id="dotSync"></span>
+                <span id="textoSync">Local (Offline)</span>
+            </div>
+        </div>
+
+        <!-- Barra de herramientas -->
+        <div class="menu-principal">
+            <div class="grupo-controles">
+                <button class="tool-btn btn-verde" onclick="agregarRonda()" title="Agregar Ronda Manual">
+                    <svg viewBox="0 0 24 24"><path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z"/></svg>
+                </button>
+                <button class="tool-btn btn-naranja" onclick="abrirModal('modalConfig')" title="Generar Partida Automática">
+                    <svg viewBox="0 0 24 24"><path d="M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58c.18-.14.23-.41.12-.61l-1.92-3.32c-.12-.22-.37-.29-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54c-.04-.24-.24-.41-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96c-.22-.08-.47 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58c-.18.14-.23.41-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.01-1.58zM12 15.6c-1.98 0-3.6-1.62-3.6-3.6s1.62-3.6 3.6-3.6 3.6 1.62 3.6 3.6-1.62 3.6-3.6 3.6z"/></svg>
+                </button>
+                <button class="tool-btn btn-azul" onclick="cambiarVista('vista-grafico')" title="Ver Gráfico de Evolución">
+                    <svg viewBox="0 0 24 24"><path d="M16 6l2.29 2.29-4.88 4.88-4-4L2 16.59 3.41 18l6-6 4 4 6.3-6.29L22 12V6h-6z"/></svg>
+                </button>
+            </div>
+            <div class="grupo-controles">
+                <button class="tool-btn btn-gris" onclick="modificarJugadores(1)" title="Añadir Jugador">
+                    <svg viewBox="0 0 24 24"><path d="M15 12c2.21 0 4-1.79 4-4s-1.79-4-4-4-4 1.79-4 4 1.79 4 4 4zm-9-2V7H4v3H1v2h3v3h2v-3h3v-2H6zm9 4c-2.67 0-8 1.34-8 4v2h16v-2c0-2.66-5.33-4-8-4z"/></svg>
+                </button>
+                <button class="tool-btn btn-gris" onclick="modificarJugadores(-1)" title="Quitar Último Jugador">
+                    <svg viewBox="0 0 24 24"><path d="M15 12c2.21 0 4-1.79 4-4s-1.79-4-4-4-4 1.79-4 4 1.79 4 4 4zm-9-1H1v2h5v-2zm9 3c-2.67 0-8 1.34-8 4v2h16v-2c0-2.66-5.33-4-8-4z"/></svg>
+                </button>
+            </div>
+            <div class="grupo-controles">
+                <button class="tool-btn btn-firebase" onclick="abrirModal('modalFirebase')" title="Configurar Nube Firebase">
+                    <svg viewBox="0 0 24 24"><path d="M3.89 15.672L6.255.461A.542.542 0 017.27.288l2.543 4.771zm16.794 3.692l-2.25-14a.54.54 0 00-.919-.295L3.316 19.365l7.856 4.427a1.621 1.621 0 001.588 0zM14.3 7.147l-1.82-3.482a.542.542 0 00-.96 0L3.53 17.984z"/></svg>
+                </button>
+                <button class="tool-btn btn-info" onclick="exportarJSON()" title="Exportar Partida (JSON)">
+                    <svg viewBox="0 0 24 24"><path d="M17 3H5c-1.11 0-2 .9-2 2v14c0 1.1.89 2 2 2h14c1.1 0 2-.9 2-2V7l-4-4zm-5 16c-1.66 0-3-1.34-3-3s1.34-3 3-3 3 1.34 3 3-1.34 3-3 3zm3-10H5V5h10v4z"/></svg>
+                </button>
+                <div class="input-archivo-wrapper">
+                    <button class="tool-btn btn-info" title="Importar Partida (JSON)">
+                        <svg viewBox="0 0 24 24"><path d="M19.35 10.04C18.67 6.59 15.64 4 12 4 9.11 4 6.6 5.64 5.35 8.04 2.34 8.36 0 10.91 0 14c0 3.31 2.69 6 6 6h13c2.76 0 5-2.24 5-5 0-2.64-2.05-4.78-4.65-4.96zM14 13v4h-4v-4H7l5-5 5 5h-3z"/></svg>
+                    </button>
+                    <input type="file" id="importarFile" accept=".json" onchange="importarJSON(this)">
+                </div>
+                <button class="tool-btn btn-rojo" onclick="resetearPartida()" title="Borrar y Empezar de Cero">
+                    <svg viewBox="0 0 24 24"><path d="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z"/></svg>
+                </button>
+            </div>
+        </div>
+
+        <!-- Vista de Tabla / Marcador -->
+        <div id="vista-mesa" class="vista activa">
+            <div class="tabla-contenedor" id="tablaContenedor">
+                <table id="tablaPocha">
+                    <thead id="cabeceraTabla"></thead>
+                    <tbody id="cuerpoTabla"></tbody>
+                </table>
+            </div>
+        </div>
+
+        <!-- Vista de Gráfico -->
+        <div id="vista-grafico" class="vista">
+            <div class="seccion-grafico">
+                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; flex-shrink: 0;">
+                    <h4 style="margin: 0; font-size: 13px;">Evolución de la Puntuación</h4>
+                    <button class="btn-texto btn-azul" onclick="cambiarVista('vista-mesa')">← Volver al Marcador</button>
+                </div>
+                <div class="contenedor-canvas">
+                    <canvas id="graficoEvolucion"></canvas>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal: Descripción e Instrucciones al pulsar el icono -->
+    <div id="modalInfo" class="modal" onclick="if(event.target===this) cerrarModal('modalInfo')">
+        <div class="modal-content">
+            <div class="modal-header">
+                <img src="./icon-192.png" alt="PochaPlay">
+                <div>
+                    <h3 style="margin:0; font-size:15px; color:#198754;">PochaPlay</h3>
+                    <span style="font-size:11px; color:#666;">Marcador Profesional de Pocha (Offline + Nube)</span>
+                </div>
+            </div>
+            <p style="margin:0; line-height:1.4; color:#333;">
+                <strong>Descripción:</strong> Aplicación web instalable (PWA) diseñada para llevar el tanteo de partidas de Pocha de forma rápida, visual y sin errores, funcionando tanto sin conexión a internet como sincronizada en tiempo real en Firebase.
+            </p>
+            <div>
+                <strong style="color:#198754;">Instrucciones de uso:</strong>
+                <ol class="instrucciones-lista">
+                    <li><strong>Jugadores y Repartidor:</strong> Edita los nombres pulsando sobre ellos en la cabecera. Selecciona el círculo (radio) debajo del nombre para marcar quién empieza repartiendo (la celda amarilla indica quién reparte en cada ronda).</li>
+                    <li><strong>Generar Partida (Engranaje naranja):</strong> Configura el máximo de cartas. Creará automáticamente la subida, las rondas máximas, la bajada y las rondas finales con todas las cartas para cada jugador.</li>
+                    <li><strong>Anotar Rondas:</strong> En cada casilla introduce <strong>P</strong> (bazas pedidas) y <strong>H</strong> (bazas hechas). Si aciertas: <code>10 + 5×bazas</code>; si fallas: <code>-5×diferencia</code>.</li>
+                    <li><strong>Guardado Automático y JSON:</strong> Todo se guarda al instante en tu dispositivo (funciona 100% offline). Puedes exportar/importar archivos <code>.json</code> o conectar tu base de datos <strong>Firebase</strong> pulsando el icono amarillo de la nube.</li>
+                    <li><strong>Instalar como App:</strong> En Chrome, pulsa los tres puntos del menú y selecciona <em>"Instalar PochaPlay"</em> o <em>"Añadir a pantalla de inicio"</em>.</li>
+                </ol>
+            </div>
+            <div class="modal-actions">
+                <button class="btn-texto btn-verde" onclick="cerrarModal('modalInfo')">Entendido</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal: Configurar Partida Automática -->
+    <div id="modalConfig" class="modal" onclick="if(event.target===this) cerrarModal('modalConfig')">
+        <div class="modal-content">
+            <h3 style="margin:0 0 4px 0; font-size:14px;">Generar Partida Automática</h3>
+            <label>Nº máximo de cartas por jugador:</label>
+            <input type="number" id="cfgMaxCartas" value="8" min="1" max="20">
+            
+            <label>¿Quién empieza repartiendo?</label>
+            <select id="cfgPrimerRepartidor"></select>
+
+            <p style="margin:2px 0; font-size:11px; color:#555;">
+                Generará: Subida (1 a Max) → Rondas Max → Bajada (Max-1 a 1) → Rondas finales con todas las cartas (1 por jugador).
+            </p>
+
+            <div class="modal-actions">
+                <button class="btn-texto btn-gris" onclick="cerrarModal('modalConfig')">Cancelar</button>
+                <button class="btn-texto btn-verde" onclick="generarPartidaAutomatica()">Generar</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal: Configuración de Firebase Firestore -->
+    <div id="modalFirebase" class="modal" onclick="if(event.target===this) cerrarModal('modalFirebase')">
+        <div class="modal-content">
+            <h3 style="margin:0 0 4px 0; font-size:14px; color:#d97706;">Sincronización Firebase Firestore</h3>
+            <p style="margin:0; font-size:11px; color:#555;">
+                Pega el objeto <code>firebaseConfig</code> de tu proyecto Firebase para guardar automáticamente cada cambio en la nube.
+            </p>
+            <label>ID de Sala / Partida en Firebase:</label>
+            <input type="text" id="fbSalaId" value="partida_principal" placeholder="ej: mesa_viernes">
+
+            <label>Configuración JSON de Firebase:</label>
+            <textarea id="fbConfigInput" rows="6" placeholder='{"apiKey": "...", "authDomain": "...", "projectId": "...", "storageBucket": "...", "messagingSenderId": "...", "appId": "..."}'></textarea>
+
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-top:6px;">
+                <button class="btn-texto btn-rojo" onclick="desconectarFirebase()">Desconectar</button>
+                <div style="display:flex; gap:6px;">
+                    <button class="btn-texto btn-gris" onclick="cerrarModal('modalFirebase')">Cerrar</button>
+                    <button class="btn-texto btn-verde" onclick="guardarConfigFirebase()">Conectar y Guardar</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Scripts principales + Módulo Firebase SDK v11 -->
+    <script type="module">
+        import { initializeApp, getApps, deleteApp } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-app.js";
+        import { getFirestore, doc, setDoc, getDoc } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore.js";
+
+        let db = null;
+        let firebaseApp = null;
+        let saveTimeout = null;
+
+        function actualizarEstadoUI(estado, texto) {
+            const dot = document.getElementById('dotSync');
+            const lbl = document.getElementById('textoSync');
+            dot.className = 'dot-sync ' + estado;
+            lbl.innerText = texto;
+        }
+
+        window.inicializarFirebaseDesdeStorage = async function(cargarDesdeNube = false) {
+            const rawCfg = localStorage.getItem('pochaplay_fb_config');
+            const salaId = localStorage.getItem('pochaplay_fb_sala') || 'partida_principal';
+            document.getElementById('fbSalaId').value = salaId;
+            if (rawCfg) document.getElementById('fbConfigInput').value = rawCfg;
+
+            if (!rawCfg) {
+                actualizarEstadoUI('', 'Local (Offline)');
+                return;
+            }
+
+            try {
+                const configObj = JSON.parse(rawCfg);
+                if (firebaseApp) {
+                    await deleteApp(firebaseApp);
+                }
+                firebaseApp = initializeApp(configObj);
+                db = getFirestore(firebaseApp);
+                actualizarEstadoUI('online', `Nube: ${salaId}`);
+
+                if (cargarDesdeNube) {
+                    const docRef = doc(db, "partidas_pocha", salaId);
+                    const docSnap = await getDoc(docRef);
+                    if (docSnap.exists()) {
+                        const datos = docSnap.data();
+                        if (datos && datos.rondas) {
+                            window.aplicarDatosPartida(datos, false);
+                        }
+                    } else {
+                        window.sincronizarConFirebase();
+                    }
+                }
+            } catch (err) {
+                console.error("Error Firebase:", err);
+                db = null;
+                actualizarEstadoUI('error', 'Error Firebase');
+            }
+        };
+
+        window.sincronizarConFirebase = function() {
+            if (!db) return;
+            const salaId = localStorage.getItem('pochaplay_fb_sala') || 'partida_principal';
+            actualizarEstadoUI('syncing', 'Guardando...');
+
+            clearTimeout(saveTimeout);
+            saveTimeout = setTimeout(async () => {
+                try {
+                    const payload = window.obtenerObjetoPartida();
+                    payload.actualizadoEn = new Date().toISOString();
+                    await setDoc(doc(db, "partidas_pocha", salaId), payload);
+                    actualizarEstadoUI('online', `Nube: ${salaId}`);
+                } catch (e) {
+                    console.error("Error guardando en Firestore:", e);
+                    actualizarEstadoUI('error', 'Error al guardar');
+                }
+            }, 600);
+        };
+
+        window.guardarConfigFirebase = async function() {
+            let inputVal = document.getElementById('fbConfigInput').value.trim();
+            const salaId = document.getElementById('fbSalaId').value.trim() || 'partida_principal';
+
+            // Permitir pegar el bloque JS completo const firebaseConfig = { ... };
+            if (inputVal.includes('{')) {
+                const start = inputVal.indexOf('{');
+                const end = inputVal.lastIndexOf('}');
+                if (start !== -1 && end !== -1) {
+                    let jsonCandidate = inputVal.substring(start, end + 1);
+                    // Convertir claves sin comillas a JSON válido si el usuario pegó JS directo
+                    jsonCandidate = jsonCandidate.replace(/([{,]\s*)([a-zA-Z0-9_]+)\s*:/g, '$1"$2":');
+                    jsonCandidate = jsonCandidate.replace(/'/g, '"');
+                    jsonCandidate = jsonCandidate.replace(/,\s*}/g, '}');
+                    inputVal = jsonCandidate;
+                }
+            }
+
+            try {
+                JSON.parse(inputVal);
+                localStorage.setItem('pochaplay_fb_config', inputVal);
+                localStorage.setItem('pochaplay_fb_sala', salaId);
+                window.cerrarModal('modalFirebase');
+                await window.inicializarFirebaseDesdeStorage(true);
+            } catch (e) {
+                alert("El formato de configuración de Firebase no es válido. Asegúrate de pegar el objeto JSON con apiKey y projectId.");
+            }
+        };
+
+        window.desconectarFirebase = function() {
+            localStorage.removeItem('pochaplay_fb_config');
+            db = null;
+            actualizarEstadoUI('', 'Local (Offline)');
+            window.cerrarModal('modalFirebase');
+        };
+    </script>
+
+    <script>
+        let numJugadores = 5;
+        let rondaCount = 0;
+        let chart = null;
+        let nombresJugadores = ["Jugador 1", "Jugador 2", "Jugador 3", "Jugador 4", "Jugador 5"];
+        let primerRepartidorIdx = 0;
+
+        // Registrar Service Worker para PWA instalable y offline
+        if ('serviceWorker' in navigator) {
+            window.addEventListener('load', () => {
+                navigator.serviceWorker.register('./sw.js').catch(err => console.warn('SW no registrado:', err));
+            });
+        }
+
+        function abrirModal(id) {
+            document.getElementById(id).style.display = 'flex';
+        }
+
+        function cerrarModal(id) {
+            document.getElementById(id).style.display = 'none';
+        }
+
+        function cambiarVista(vistaId) {
+            document.querySelectorAll('.vista').forEach(v => v.classList.remove('activa'));
+            document.getElementById(vistaId).classList.add('activa');
+            if (vistaId === 'vista-grafico') {
+                calcularPartida(false);
+            }
+        }
+
+        function renderizarCabeceras() {
+            const cabecera = document.getElementById('cabeceraTabla');
+            let filaNombres = `<tr><th>Rnd</th><th>Crt</th>`;
+            for (let j = 0; j < numJugadores; j++) {
+                let nombreAct = nombresJugadores[j] || `Jugador ${j + 1}`;
+                filaNombres += `
+                    <th>
+                        <div class="input-nombre-container">
+                            <input type="text" class="nombre-jugador" value="${nombreAct}" id="j${j}" oninput="nombresJugadores[${j}] = this.value; actualizarSelectRepartidores(); guardarEstadoGlobal();">
+                            <input type="radio" name="primerRepartidor" class="repartidor-selector" title="Empieza repartiendo" ${j === primerRepartidorIdx ? 'checked' : ''} onchange="cambiarPrimerRepartidor(${j})">
+                        </div>
+                    </th>`;
+            }
+            filaNombres += `</tr>`;
+
+            let filaTotales = `<tr><th colspan="2">TOTAL</th>`;
+            for (let j = 0; j < numJugadores; j++) {
+                filaTotales += `<th id="t${j}">0</th>`;
+            }
+            filaTotales += `</tr>`;
+
+            cabecera.innerHTML = filaNombres + filaTotales;
+            actualizarSelectRepartidores();
+        }
+
+        function cambiarPrimerRepartidor(idx) {
+            primerRepartidorIdx = idx;
+            calcularPartida(true);
+        }
+
+        function actualizarSelectRepartidores() {
+            const select = document.getElementById('cfgPrimerRepartidor');
+            if (!select) return;
+            select.innerHTML = "";
+            for (let j = 0; j < numJugadores; j++) {
+                let opcion = document.createElement('option');
+                opcion.value = j;
+                opcion.innerText = nombresJugadores[j] || `Jugador ${j + 1}`;
+                opcion.selected = (j === primerRepartidorIdx);
+                select.appendChild(opcion);
+            }
+        }
+
+        function modificarJugadores(cambio) {
+            let nuevoTotal = numJugadores + cambio;
+            if (nuevoTotal < 3) return alert("Mínimo 3 jugadores.");
+            
+            let estadoRondas = extraerDatosRondas();
+            numJugadores = nuevoTotal;
+            if (cambio > 0) {
+                nombresJugadores.push(`Jugador ${numJugadores}`);
+            } else {
+                nombresJugadores.pop();
+                if (primerRepartidorIdx >= numJugadores) primerRepartidorIdx = 0;
+            }
+
+            renderizarCabeceras();
+            reconstruirTablaDesdeDatos(estadoRondas, true);
+        }
+
+        function agregarRonda(numCartas = "", guardar = true) {
+            rondaCount++;
+            const tbody = document.getElementById('cuerpoTabla');
+            const fila = document.createElement('tr');
+            fila.id = `ronda-row-${rondaCount}`;
+
+            let contenido = `
+                <td>${rondaCount}</td>
+                <td><input type="number" class="num-cartas" value="${numCartas}" placeholder="-" oninput="guardarEstadoGlobal()"></td>
+            `;
+
+            for (let j = 0; j < numJugadores; j++) {
+                contenido += `
+                    <td id="celda-r${rondaCount}-j${j}">
+                        <div class="celda-jugador">
+                            <div class="inputs-ronda">
+                                <input type="number" class="p${j}" placeholder="P" min="0" oninput="calcularPartida(true)">
+                                <input type="number" class="h${j}" placeholder="H" min="0" oninput="calcularPartida(true)">
+                            </div>
+                            <span class="puntos-ronda" id="r${rondaCount}-pts${j}">-</span>
+                        </div>
+                    </td>
+                `;
+            }
+
+            fila.innerHTML = contenido;
+            tbody.appendChild(fila);
+            calcularPartida(guardar);
+        }
+
+        function generarPartidaAutomatica() {
+            const maxCartas = parseInt(document.getElementById('cfgMaxCartas').value) || 8;
+            primerRepartidorIdx = parseInt(document.getElementById('cfgPrimerRepartidor').value) || 0;
+            
+            document.getElementById('cuerpoTabla').innerHTML = "";
+            rondaCount = 0;
+            renderizarCabeceras();
+
+            // 1. Rondas de subida (1 hasta maxCartas)
+            for (let c = 1; c <= maxCartas; c++) {
+                agregarRonda(c, false);
+            }
+            // 2. Rondas intermedias con máximo de cartas
+            for (let j = 1; j < numJugadores; j++) {
+                agregarRonda(maxCartas, false);
+            }
+            // 3. Rondas de bajada (maxCartas-1 hasta 1)
+            for (let c = maxCartas - 1; c >= 1; c--) {
+                agregarRonda(c, false);
+            }
+            // 4. Rondas finales con todas las cartas al final del todo (1 por cada jugador)
+            for (let j = 0; j < numJugadores; j++) {
+                agregarRonda(maxCartas, false);
+            }
+
+            cerrarModal('modalConfig');
+            document.getElementById('tablaContenedor').scrollTop = 0;
+            guardarEstadoGlobal();
+        }
+
+        function calcularPartida(guardar = false) {
+            let totales = Array(numJugadores).fill(0);
+            let historialPuntos = Array.from({ length: numJugadores }, () => [0]);
+            
+            const filas = document.getElementById('cuerpoTabla').rows;
+
+            for (let i = 0; i < filas.length; i++) {
+                const fila = filas[i];
+                const rIdx = i + 1;
+                let repartidorRonda = (primerRepartidorIdx + i) % numJugadores;
+
+                for (let j = 0; j < numJugadores; j++) {
+                    const pInput = fila.querySelector(`.p${j}`);
+                    const hInput = fila.querySelector(`.h${j}`);
+                    const celdaPts = fila.querySelector(`#r${rIdx}-pts${j}`);
+                    const tdContenedor = fila.querySelector(`#celda-r${rIdx}-j${j}`);
+
+                    if (!pInput || !hInput || !celdaPts) continue;
+
+                    if (j === repartidorRonda) {
+                        tdContenedor.classList.add('reparte-aqui');
+                    } else {
+                        tdContenedor.classList.remove('reparte-aqui');
+                    }
+
+                    const p = parseInt(pInput.value);
+                    const h = parseInt(hInput.value);
+
+                    if (!isNaN(p) && !isNaN(h)) {
+                        let ptsRonda = (p === h) ? (10 + p * 5) : (-Math.abs(p - h) * 5);
+                        totales[j] += ptsRonda;
+                        historialPuntos[j].push(totales[j]);
+
+                        celdaPts.innerText = (ptsRonda > 0 ? '+' : '') + ptsRonda;
+                        
+                        if (ptsRonda > 0) {
+                            celdaPts.style.backgroundColor = `rgba(40, 167, 69, ${Math.min(0.15 + (ptsRonda / 40), 0.75)})`;
+                            celdaPts.style.color = '#155724';
+                        } else if (ptsRonda < 0) {
+                            celdaPts.style.backgroundColor = `rgba(220, 53, 69, ${Math.min(0.15 + (Math.abs(ptsRonda) / 40), 0.75)})`;
+                            celdaPts.style.color = '#721c24';
+                        } else {
+                            celdaPts.style.backgroundColor = '#fff3cd';
+                            celdaPts.style.color = '#856404';
+                        }
+                    } else {
+                        celdaPts.innerText = "-";
+                        celdaPts.style.backgroundColor = "transparent";
+                        celdaPts.style.color = "#333";
+                        historialPuntos[j].push(totales[j]);
+                    }
+                }
+            }
+
+            for (let j = 0; j < numJugadores; j++) {
+                const elTotal = document.getElementById(`t${j}`);
+                if (elTotal) elTotal.innerText = totales[j];
+            }
+
+            actualizarGrafico(historialPuntos);
+            if (guardar) {
+                guardarEstadoGlobal();
+            }
+        }
+
+        function extraerDatosRondas() {
+            let datos = [];
+            const filas = document.getElementById('cuerpoTabla').rows;
+            for (let i = 0; i < filas.length; i++) {
+                let rObj = {
+                    cartas: filas[i].querySelector('.num-cartas').value,
+                    jugadas: []
+                };
+                for (let j = 0; j < numJugadores; j++) {
+                    const pInp = filas[i].querySelector(`.p${j}`);
+                    const hInp = filas[i].querySelector(`.h${j}`);
+                    rObj.jugadas.push({
+                        p: pInp ? pInp.value : "",
+                        h: hInp ? hInp.value : ""
+                    });
+                }
+                datos.push(rObj);
+            }
+            return datos;
+        }
+
+        function reconstruirTablaDesdeDatos(datosRondas, guardar = false) {
+            const tbody = document.getElementById('cuerpoTabla');
+            tbody.innerHTML = "";
+            rondaCount = 0;
+
+            datosRondas.forEach((rData) => {
+                rondaCount++;
+                const fila = document.createElement('tr');
+                fila.id = `ronda-row-${rondaCount}`;
+
+                let contenido = `
+                    <td>${rondaCount}</td>
+                    <td><input type="number" class="num-cartas" value="${rData.cartas || ''}" placeholder="-" oninput="guardarEstadoGlobal()"></td>
+                `;
+
+                for (let j = 0; j < numJugadores; j++) {
+                    let jugada = rData.jugadas && rData.jugadas[j] ? rData.jugadas[j] : { p: "", h: "" };
+                    contenido += `
+                        <td id="celda-r${rondaCount}-j${j}">
+                            <div class="celda-jugador">
+                                <div class="inputs-ronda">
+                                    <input type="number" class="p${j}" value="${jugada.p}" placeholder="P" min="0" oninput="calcularPartida(true)">
+                                    <input type="number" class="h${j}" value="${jugada.h}" placeholder="H" min="0" oninput="calcularPartida(true)">
+                                </div>
+                                <span class="puntos-ronda" id="r${rondaCount}-pts${j}">-</span>
+                            </div>
+                        </td>
+                    `;
+                }
+                fila.innerHTML = contenido;
+                tbody.appendChild(fila);
+            });
+
+            calcularPartida(guardar);
+        }
+
+        window.obtenerObjetoPartida = function() {
+            return {
+                app: "PochaPlay",
+                numJugadores: numJugadores,
+                primerRepartidorIdx: primerRepartidorIdx,
+                jugadores: nombresJugadores,
+                rondas: extraerDatosRondas()
+            };
+        };
+
+        window.aplicarDatosPartida = function(datos, guardar = true) {
+            if (datos && datos.numJugadores && datos.jugadores && datos.rondas) {
+                numJugadores = datos.numJugadores;
+                nombresJugadores = datos.jugadores;
+                primerRepartidorIdx = datos.primerRepartidorIdx || 0;
+                renderizarCabeceras();
+                reconstruirTablaDesdeDatos(datos.rondas, guardar);
+            }
+        };
+
+        function guardarEstadoGlobal() {
+            const datos = window.obtenerObjetoPartida();
+            localStorage.setItem('pochaplay_partida_actual', JSON.stringify(datos));
+            if (window.sincronizarConFirebase) {
+                window.sincronizarConFirebase();
+            }
+        }
+
+        function resetearPartida() {
+            if (confirm("¿Seguro que quieres vaciar la mesa y empezar de cero?")) {
+                document.getElementById('cuerpoTabla').innerHTML = "";
+                rondaCount = 0;
+                primerRepartidorIdx = 0;
+                renderizarCabeceras();
+                agregarRonda("", true);
+            }
+        }
+
+        function exportarJSON() {
+            let datosPartida = window.obtenerObjetoPartida();
+            const dataStr = "data:text/json;charset=utf-8," + encodeURIComponent(JSON.stringify(datosPartida, null, 2));
+            const downloadAnchor = document.createElement('a');
+            downloadAnchor.setAttribute("href", dataStr);
+            downloadAnchor.setAttribute("download", "PochaPlay_partida.json");
+            document.body.appendChild(downloadAnchor);
+            downloadAnchor.click();
+            downloadAnchor.remove();
+        }
+
+        function importarJSON(input) {
+            const file = input.files[0];
+            if (!file) return;
+
+            const lector = new FileReader();
+            lector.onload = function(e) {
+                try {
+                    const datos = JSON.parse(e.target.result);
+                    if (datos.numJugadores && datos.jugadores && datos.rondas) {
+                        window.aplicarDatosPartida(datos, true);
+                    } else {
+                        alert("Formato de archivo JSON no válido.");
+                    }
+                } catch (err) {
+                    alert("Error al leer el archivo JSON.");
+                }
+            };
+            lector.readAsText(file);
+            input.value = "";
+        }
+
+        function inicializarGrafico() {
+            const ctx = document.getElementById('graficoEvolucion').getContext('2d');
+            chart = new Chart(ctx, {
+                type: 'line',
+                data: { labels: ['Inicio'], datasets: [] },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    scales: { y: { beginAtZero: true } }
+                }
+            });
+        }
+
+        function actualizarGrafico(historialPuntos) {
+            if (!chart) return;
+            const colores = ['#e63946', '#1d3557', '#2a9d8f', '#f4a261', '#8338ec', '#ff006e', '#3a86ff', '#6c757d'];
+            let etiquetas = ['Inicio'];
+            for (let i = 1; i <= rondaCount; i++) {
+                etiquetas.push('R' + i);
+            }
+
+            chart.data.labels = etiquetas;
+            chart.data.datasets = [];
+
+            if (historialPuntos) {
+                for (let j = 0; j < numJugadores; j++) {
+                    let color = colores[j % colores.length];
+                    chart.data.datasets.push({
+                        label: nombresJugadores[j] || `Jugador ${j + 1}`,
+                        data: historialPuntos[j],
+                        borderColor: color,
+                        backgroundColor: color,
+                        fill: false,
+                        tension: 0.15
+                    });
+                }
+            }
+            chart.update();
+        }
+
+        window.addEventListener('DOMContentLoaded', async function() {
+            renderizarCabeceras();
+            inicializarGrafico();
+
+            // Restaurar última partida guardada en local (Offline)
+            const guardadoLocal = localStorage.getItem('pochaplay_partida_actual');
+            if (guardadoLocal) {
+                try {
+                    const datos = JSON.parse(guardadoLocal);
+                    if (datos.rondas && datos.rondas.length > 0) {
+                        window.aplicarDatosPartida(datos, false);
+                    } else {
+                        agregarRonda("", false);
+                    }
+                } catch (e) {
+                    agregarRonda("", false);
+                }
+            } else {
+                agregarRonda("", false);
+            }
+
+            // Conectar con Firebase si estaba configurado
+            if (window.inicializarFirebaseDesdeStorage) {
+                await window.inicializarFirebaseDesdeStorage(true);
+            }
+        });
+    </script>
+</body>
+</html>
