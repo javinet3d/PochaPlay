@@ -1,4 +1,4 @@
-const CACHE_NAME = 'pochaplay-v2';
+const CACHE_NAME = 'pochaplay-v3';
 const ASSETS_TO_CACHE = [
   './',
   './index.html',
@@ -36,8 +36,12 @@ self.addEventListener('activate', (event) => {
 });
 
 self.addEventListener('fetch', (event) => {
-  // No interceptar peticiones a Firestore / Google APIs
-  if (event.request.url.includes('firestore.googleapis.com') || event.request.url.includes('gstatic.com/firebasejs')) {
+  if (
+    event.request.url.includes('firestore.googleapis.com') ||
+    event.request.url.includes('gstatic.com/firebasejs') ||
+    event.request.url.includes('googleapis.com/identitytoolkit') ||
+    event.request.url.includes('securetoken.googleapis.com')
+  ) {
     return;
   }
 
